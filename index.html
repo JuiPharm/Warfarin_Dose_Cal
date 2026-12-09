@@ -16,7 +16,7 @@
   
   <!-- External CSS -->
   <link rel="stylesheet" href="css/styles.css">
-</head>
+<style>#tab-protocols[hidden]{display:none!important}@media print {body{visibility:hidden!important}body::before{visibility:visible!important;content:"QA ONLY — NOT A PATIENT DOCUMENT";display:block;font:bold 24px sans-serif;position:fixed;top:1cm;left:1cm}}</style></head>
 <body>
 
   <!-- App Header with Original Logo & BDMS Favicon -->
@@ -34,11 +34,11 @@
         <div class="tab-nav">
           <button type="button" class="tab-btn active" data-tab="tab-calculator">💊 คำนวณและปรับยา</button>
           <button type="button" class="tab-btn" data-tab="tab-ttr">📈 TTR Analyzer (Rosendaal)</button>
-          <button type="button" class="tab-btn" data-tab="tab-protocols">📚 แนวทาง Vit K1 & เลือด</button>
+          <button type="button" class="tab-btn" disabled data-tab="tab-protocols">📚 แนวทาง Vit K1 & เลือด</button>
           <button type="button" class="tab-btn" data-tab="tab-export">📋 เวชระเบียน EMR</button>
         </div>
 
-        <button type="button" class="btn btn-primary btn-sm" id="printHeaderBtn">🖨️ พิมพ์ตารางยาคนไข้</button>
+        <button type="button" class="btn btn-primary btn-sm" disabled id="printHeaderBtn">🖨️ พิมพ์ตารางยาคนไข้</button>
         <button type="button" class="btn btn-secondary btn-sm" id="resetHeaderBtn">🔄 ล้างค่า</button>
       </div>
     </div>
@@ -53,7 +53,16 @@
       <div class="grid-2col">
         
         <!-- LEFT COLUMN: INPUTS -->
-        <div class="calculator-inputs">
+        <div class="calculator-inputs"><div class="card"><div class="card-header"><h3>Clinical Context — Phase 2 QA</h3></div><div class="card-body">
+<p>เคสสมมติเท่านั้น: ระบบทบทวนทุก Workflow แต่ทดสอบตารางยาได้เฉพาะ OPD AF/VTE ที่ผ่านเกณฑ์และยืนยันขนาดยาเดิม ไม่สร้างคำสั่งปรับยาใหม่</p>
+<label for="qaSetting">Setting</label><select id="qaSetting" class="form-select"><option value="">เลือก</option><option>OPD</option><option>IPD</option></select>
+<label for="qaWorkflow">Workflow</label><select id="qaWorkflow" class="form-select"><option value="">เลือก</option><option value="maintenance">Maintenance</option><option value="initiation">Initiation</option><option value="reversal">Bleeding / reversal</option><option value="procedure">Procedure</option></select>
+<label for="qaPrevious">Previous INR</label><input id="qaPrevious" class="form-control" type="number" step="any">
+<label for="qaInterval">Days since previous INR</label><input id="qaInterval" class="form-control" type="number" min="1">
+<label for="qaStability">Prior INR stability</label><select id="qaStability" class="form-select"><option value="">ยังไม่ยืนยัน</option><option value="stable">Previously stable</option><option value="unstable">Unstable</option></select>
+<label for="qaMedReview">Medication reconciliation</label><select id="qaMedReview" class="form-select"><option value="">ยังไม่ยืนยัน</option><option value="none">No co-medication</option><option value="reviewed">Reviewed list below</option></select>
+<label for="qaMeds">Synthetic medication list (start:, stop:, chronic:, changed:, unknown:)</label><textarea id="qaMeds" class="form-control" rows="3" maxlength="4000"></textarea>
+<p><label><input id="qaConfirmed" type="checkbox"> ยืนยันข้อมูลทั้งหมดและขนาดยาเดิมสำหรับเคสสมมติ (ต้องยืนยันใหม่เมื่อแก้ข้อมูล)</label></p><a href="cds-review.html">Clinical review and references</a></div></div>
           <div class="card">
             <div class="card-header">
               <h3>⚙️ 1. ข้อมูลทางคลินิก (Clinical Setup)</h3>
@@ -63,24 +72,24 @@
               <!-- Indication & Target Range -->
               <div class="form-group">
                 <label class="form-label" for="indicationSelect">ข้อบ่งใช้ (Indication)</label>
-                <select id="indicationSelect" class="form-select">
-                  <option value="af">Atrial Fibrillation / VTE Prophylaxis (Target INR 2.0 - 3.0)</option>
-                  <option value="vte">DVT / Pulmonary Embolism Treatment (Target INR 2.0 - 3.0)</option>
-                  <option value="mech_avr">Mechanical Aortic Valve (Bileaflet/Low risk) (Target INR 2.0 - 3.0)</option>
-                  <option value="mech_mvr">Mechanical Mitral Valve / High Risk (Target INR 2.5 - 3.5)</option>
-                  <option value="aps">Antiphospholipid Syndrome (APS) (Target INR 2.5 - 3.5)</option>
+                <select id="indicationSelect" class="form-select"><option value="" selected>ยังไม่ยืนยัน / กรุณาเลือก</option>
+                  <option value="af">Atrial Fibrillation / VTE Prophylaxis</option>
+                  <option value="vte">DVT / Pulmonary Embolism Treatment</option>
+                  <option value="mech_avr">Mechanical Aortic Valve (Bileaflet/Low risk)</option>
+                  <option value="mech_mvr">Mechanical Mitral Valve / High Risk</option>
+                  <option value="aps">Antiphospholipid Syndrome (APS)</option>
                   <option value="custom">กำหนดช่วงเป้าหมายเอง (Custom Range)</option>
                 </select>
               </div>
 
-              <div class="form-row" id="customTargetRow" style="display: none;">
+              <div class="form-row" id="customTargetRow" style="display: grid;">
                 <div class="form-group">
                   <label class="form-label">Target Min</label>
-                  <input type="number" id="customMinINR" class="form-control" value="2.0" step="0.1">
+                  <input type="number" id="customMinINR" class="form-control" placeholder="ยืนยันตามแผน" step="0.1">
                 </div>
                 <div class="form-group">
                   <label class="form-label">Target Max</label>
-                  <input type="number" id="customMaxINR" class="form-control" value="3.0" step="0.1">
+                  <input type="number" id="customMaxINR" class="form-control" placeholder="ยืนยันตามแผน" step="0.1">
                 </div>
               </div>
 
@@ -102,21 +111,21 @@
               <div class="form-group">
                 <label class="form-label">ปรับขนาดยาด่วนตามร้อยละ (Quick Adjust TWD)</label>
                 <div class="quick-adjust-group">
-                  <button type="button" class="quick-btn dec" data-pct="-20">-20%</button>
-                  <button type="button" class="quick-btn dec" data-pct="-15">-15%</button>
-                  <button type="button" class="quick-btn dec" data-pct="-10">-10%</button>
-                  <button type="button" class="quick-btn dec" data-pct="-5">-5%</button>
-                  <button type="button" class="quick-btn inc" data-pct="5">+5%</button>
-                  <button type="button" class="quick-btn inc" data-pct="10">+10%</button>
-                  <button type="button" class="quick-btn inc" data-pct="15">+15%</button>
-                  <button type="button" class="quick-btn inc" data-pct="20">+20%</button>
+                  <button type="button" disabled class="quick-btn dec" data-pct="-20">-20%</button>
+                  <button type="button" disabled class="quick-btn dec" data-pct="-15">-15%</button>
+                  <button type="button" disabled class="quick-btn dec" data-pct="-10">-10%</button>
+                  <button type="button" disabled class="quick-btn dec" data-pct="-5">-5%</button>
+                  <button type="button" disabled class="quick-btn inc" data-pct="5">+5%</button>
+                  <button type="button" disabled class="quick-btn inc" data-pct="10">+10%</button>
+                  <button type="button" disabled class="quick-btn inc" data-pct="15">+15%</button>
+                  <button type="button" disabled class="quick-btn inc" data-pct="20">+20%</button>
                 </div>
               </div>
 
               <!-- Target Weekly Dose -->
               <div class="form-group">
                 <label class="form-label" for="targetWeeklyDose">ขนาดยาเป้าหมายใหม่ (Target TWD mg/สัปดาห์)</label>
-                <input type="number" id="targetWeeklyDose" class="form-control" placeholder="คำนวณอัตโนมัติหรือระบุเอง" step="0.25">
+                <input type="number" id="targetWeeklyDose" class="form-control" placeholder="กรอกเองสำหรับ QA" step="0.25">
               </div>
 
             </div>
@@ -131,7 +140,7 @@
               
               <div class="form-group">
                 <label class="form-label" for="bleedingStatus">ภาวะเลือดออก (Bleeding Status)</label>
-                <select id="bleedingStatus" class="form-select">
+                <select id="bleedingStatus" class="form-select"><option value="" selected>ยังไม่ยืนยัน / กรุณาเลือก</option>
                   <option value="none">ไม่มีอาการเลือดออกผิดปกติ (No bleeding)</option>
                   <option value="minor">เลือดออกเล็กน้อย เช่น เลือดกำเดา/แปรงฟันแล้วเลือดออก (Minor bleeding)</option>
                   <option value="major">🚨 เลือดออกรุนแรง / อาเจียนเป็นเลือด / ถ่ายดำ / ซีดฮวบ (Major bleeding - ฉุกเฉิน)</option>
@@ -140,7 +149,7 @@
 
               <div class="form-group">
                 <label class="form-label" for="highBleedingRisk">ความเสี่ยงเลือดออกสูง (High Bleeding Risk Factor)</label>
-                <select id="highBleedingRisk" class="form-select">
+                <select id="highBleedingRisk" class="form-select"><option value="" selected>ยังไม่ยืนยัน / กรุณาเลือก</option>
                   <option value="false">ความเสี่ยงปกติ / ต่ำ (Low Risk: ไม่มีประวัติเลือดออก, อายุน้อย, ไตปกติ)</option>
                   <option value="true">⚠️ ความเสี่ยงสูง (High Risk: อายุ ≥ 65 ปี, ประวัติ GI bleed, eGFR < 30, ใช้ NSAIDs/Antiplatelet ร่วม, HAS-BLED ≥ 3)</option>
                 </select>
@@ -149,7 +158,7 @@
 
               <div class="form-group">
                 <label class="form-label" for="missedDoses">ประวัติลืมทานยาใน 7 วันที่ผ่านมา</label>
-                <select id="missedDoses" class="form-select">
+                <select id="missedDoses" class="form-select"><option value="" selected>ยังไม่ยืนยัน / กรุณาเลือก</option>
                   <option value="0">รับประทานยาสม่ำเสมอครบทุกวัน (0 วัน)</option>
                   <option value="1">ลืมรับประทานยา 1 วัน</option>
                   <option value="2">ลืมรับประทานยา 2 วัน</option>
@@ -160,7 +169,7 @@
 
               <div class="form-group">
                 <label class="form-label" for="drugInteraction">การเปลี่ยนแปลงยาที่เกิดปฏิกิริยา (Drug Interaction)</label>
-                <select id="drugInteraction" class="form-select">
+                <select id="drugInteraction" class="form-select"><option value="" selected>ยังไม่ยืนยัน / กรุณาเลือก</option>
                   <option value="none">ไม่มี (No interacting drug)</option>
                   <option value="cyp_inhibitor">เริ่มยาที่ยับยั้ง CYP2C9 (Amiodarone, Bactrim, Fluconazole, Metronidazole)</option>
                   <option value="cyp_inducer">เริ่มยาที่กระตุ้น CYP (Rifampicin, Carbamazepine, Phenytoin)</option>
@@ -170,7 +179,7 @@
 
               <div class="form-group">
                 <label class="form-label" for="dietChange">อาหาร / โรคประจำตัว / แอลกอฮอล์</label>
-                <select id="dietChange" class="form-select">
+                <select id="dietChange" class="form-select"><option value="" selected>ยังไม่ยืนยัน / กรุณาเลือก</option>
                   <option value="none">รับประทานอาหารปกติ สม่ำเสมอ</option>
                   <option value="high_vitk">รับประทานผักใบเขียวเข้ม / ชาเขียว / วิตามินเคสูงมากผิดปกติ (ลด INR)</option>
                   <option value="poor_intake">เบื่ออาหาร / ทานอาหารไม่ได้ / ไข้ติดเชื้อ / ท้องเสีย (เพิ่ม INR)</option>
@@ -504,7 +513,7 @@
     </div>
 
         <!-- TAB 4: CLINICAL PROTOCOLS & REFACTOR COMPARISON -->
-    <div class="tab-pane" id="tab-protocols">
+    <div class="tab-pane" id="tab-protocols" hidden>
       <div class="card" style="margin-bottom: 1.5rem;">
         <div class="card-header">
           <h3>📚 แนวทางการบริหารยา Vitamin K1 (Phytonadione) และ Blood Products</h3>
@@ -744,7 +753,7 @@
       <div class="card">
         <div class="card-header">
           <h3>📋 ข้อความบันทึกเวชระเบียนคลินิก (EMR / HOSxP SOAP Note)</h3>
-          <button type="button" class="btn btn-primary btn-sm" id="copyEMRBtn">📋 คัดลอกข้อความ</button>
+          <button type="button" class="btn btn-primary btn-sm" disabled id="copyEMRBtn">📋 คัดลอกข้อความ</button>
         </div>
         <div class="card-body">
           <textarea id="emrTextarea" class="form-control" rows="18" style="font-family: monospace; font-size: 0.85rem;" readonly></textarea>
@@ -755,6 +764,8 @@
   </main>
 
   <!-- Modular Scripts -->
+  <script src="js/cds-review.js"></script>
+  <script src="js/maintenance-gate.js"></script>
   <script src="js/clinical-engine.js"></script>
   <script src="js/app.js"></script>
 </body>
