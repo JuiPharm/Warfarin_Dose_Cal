@@ -36,32 +36,22 @@ const UI = {
     this.bindEvents();
     this.syncDates();
     this.renderTTRTable();
+    this.clearPlanning();
+    this.clearTTR();
   },
 
   syncDates() {
-    const today = new Date();
-    document.getElementById('startDate').value = today.toISOString().split('T')[0];
-    appState.startDate = today.toISOString().split('T')[0];
-    
-    const nextMonth = new Date(today.getTime() + (28 * 86400000));
-    document.getElementById('followUpDate').value = nextMonth.toISOString().split('T')[0];
-    appState.followUpDate = nextMonth.toISOString().split('T')[0];
+    const now=new Date(), day=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+    document.getElementById('startDate').value=day;
+    document.getElementById('followUpDate').value=new Date(qaDate(day)+28*86400000).toISOString().slice(0,10);
+    this.syncDaysFromDates();
   },
-
   syncDaysFromDates() {
-    const sStr = document.getElementById('startDate').value;
-    const fStr = document.getElementById('followUpDate').value;
-    if (sStr && fStr) {
-      const sDate = new Date(sStr + 'T00:00:00');
-      const fDate = new Date(fStr + 'T00:00:00');
-      const diff = Math.ceil((fDate.getTime() - sDate.getTime()) / 86400000);
-      if (diff > 0 && diff <= 180) {
-        document.getElementById('daysSupply').value = diff;
-        appState.daysSupply = diff;
-      }
-    }
+    const s=document.getElementById('startDate').value,f=document.getElementById('followUpDate').value;
+    const start=qaDate(s),end=qaDate(f),diff=start===null||end===null?NaN:(end-start)/86400000;
+    document.getElementById('daysSupply').value=Number.isInteger(diff)&&diff>=1&&diff<=180?diff:'';
+    if(start!==null)document.getElementById('startDay').value=(new Date(start).getUTCDay()+6)%7;
   },
-
   bindEvents() {
     // Tab switching
     document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -122,9 +112,11 @@ const UI = {
     });
 
     document.getElementById('copyEMRBtn').disabled=true;
+    for(const id of ['ttrTargetLow','ttrTargetHigh','ttrMaintenanceConfirmed'])document.getElementById(id).addEventListener('change',()=>{UI.clearTTR();UI.renderTTRTable();});
     // TTR Buttons
     document.getElementById('addINRRowBtn').addEventListener('click', () => {
-      appState.inrRecords.push({ date: new Date().toISOString().split('T')[0], inr: 2.5 });
+      appState.inrRecords.push({ date: '', inr: '' });
+      UI.clearTTR();
       UI.renderTTRTable();
     });
 
@@ -140,6 +132,7 @@ const UI = {
         { date: '2026-03-26', inr: 3.2 },
         { date: '2026-04-23', inr: 2.3 }
       ];
+      document.getElementById('ttrTargetLow').value='2';document.getElementById('ttrTargetHigh').value='3';document.getElementById('ttrMaintenanceConfirmed').checked=true;
       UI.renderTTRTable();
       UI.calculateAndRenderTTR();
     });
@@ -553,12 +546,13 @@ const UI = {
     }
     card.style.display = 'block';
 
-    const plan = calculateHospitalDispense(selected.dailyDetails, appState.daysSupply);
+    const plan=dispenseFromSchedule(appState.fullSchedule,appState.dispenseMode);
+    if(!plan){this.clearPlanning();return;}
     appState.dispensePlan = plan;
 
     let html = `
       <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
-        สำหรับระยะเวลาการรักษา <strong>${appState.daysSupply} วัน</strong> (คำนวณปัดเศษขึ้นเป็นเม็ดเต็มสำหรับห้องจ่ายยาโรงพยาบาล):
+        สำหรับระยะเวลาการรักษา <strong>${appState.daysSupply} วัน</strong> (QA: ${plan.mode==='split'?'ปัดขึ้นรายวัน ไม่ใช้ครึ่งเม็ดเหลือข้ามวัน':'ปัดขึ้นรวมตามจำนวนเม็ดที่ใช้'}):
       </p>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem;">
     `;
@@ -589,14 +583,14 @@ const UI = {
   renderTTRTable() {
     const tbody = document.getElementById('inrHistoryTbody');
     tbody.innerHTML = appState.inrRecords.map((r, i) => {
-      const inTarget = (r.inr >= appState.targetRange.min && r.inr <= appState.targetRange.max);
+      const lo=Number(document.getElementById('ttrTargetLow').value),hi=Number(document.getElementById('ttrTargetHigh').value);const valid=lo>0&&hi>lo&&Number(r.inr)>0;const inTarget=valid&&r.inr>=lo&&r.inr<=hi;
       return `
         <tr>
           <td>${i + 1}</td>
           <td><input type="date" class="form-control form-control-sm inr-date-input" value="${r.date}" data-idx="${i}"></td>
           <td><input type="number" step="0.01" class="form-control form-control-sm inr-val-input" value="${r.inr}" data-idx="${i}" style="width: 80px; margin: 0 auto;"></td>
-          <td>${appState.targetRange.min.toFixed(1)} - ${appState.targetRange.max.toFixed(1)}</td>
-          <td><span class="pill-badge ${inTarget ? 'pill-3' : 'pill-hold'}">${inTarget ? 'In Target' : 'Out'}</span></td>
+          <td>${lo>0&&hi>lo?lo+' - '+hi:'—'}</td>
+          <td><span class="pill-badge ${inTarget ? 'pill-3' : 'pill-hold'}">${valid?(inTarget?'In Target':'Out'):'—'}</span></td>
           <td><button type="button" class="btn btn-secondary btn-sm" onclick="UI.removeINRRow(${i})">❌</button></td>
         </tr>
       `;
@@ -604,34 +598,34 @@ const UI = {
 
     tbody.querySelectorAll('.inr-date-input').forEach(input => {
       input.addEventListener('change', (e) => {
-        appState.inrRecords[e.target.dataset.idx].date = e.target.value;
+        appState.inrRecords[e.target.dataset.idx].date = e.target.value; UI.clearTTR();
       });
     });
     tbody.querySelectorAll('.inr-val-input').forEach(input => {
       input.addEventListener('input', (e) => {
-        appState.inrRecords[e.target.dataset.idx].inr = Number(e.target.value);
+        appState.inrRecords[e.target.dataset.idx].inr = e.target.value; UI.clearTTR();
       });
     });
   },
 
   removeINRRow(idx) {
-    appState.inrRecords.splice(idx, 1);
+    appState.inrRecords.splice(idx, 1);this.clearTTR();
     this.renderTTRTable();
   },
 
+  clearTTR(){for(const id of ['ttrScoreDisplay','ttrTotalDays','ttrInTargetDays','ttrDirectVisitPct','ttrStatusBadge','ttrClinicalAdvice'])document.getElementById(id).textContent='—';},
   calculateAndRenderTTR() {
-    const res = calculateTTRRosendaal(appState.inrRecords, appState.targetRange.min, appState.targetRange.max);
-    
-    const scoreElem = document.getElementById('ttrScoreDisplay');
-    const badgeElem = document.getElementById('ttrStatusBadge');
-    const adviceElem = document.getElementById('ttrClinicalAdvice');
-
-    scoreElem.textContent = `${res.ttrPct}%`;
-    document.getElementById('ttrTotalDays').textContent = `${res.totalDays} วัน`;
-    document.getElementById('ttrInTargetDays').textContent = `${res.inRangeDays} วัน`;
-    document.getElementById('ttrDirectVisitPct').textContent = `${res.directVisitPct}%`;
-
-    badgeElem.textContent='QA mathematical result only';adviceElem.textContent='Individual clinical assessment required; no automatic monitoring interval.';
+    this.clearTTR();
+    const advice=document.getElementById('ttrClinicalAdvice');
+    if(!document.getElementById('ttrMaintenanceConfirmed').checked){advice.textContent='Confirm maintenance-only data (exclude first six weeks of treatment).';return;}
+    const res=calculateTTRRosendaal(appState.inrRecords,document.getElementById('ttrTargetLow').value,document.getElementById('ttrTargetHigh').value);
+    if(!res.ok){advice.textContent=res.error;return;}
+    document.getElementById('ttrScoreDisplay').textContent=res.ttrPct+'%';
+    document.getElementById('ttrTotalDays').textContent=res.totalDays+' วัน';
+    document.getElementById('ttrInTargetDays').textContent=res.inRangeDays+' วัน';
+    document.getElementById('ttrDirectVisitPct').textContent=res.directVisitPct+'%';
+    document.getElementById('ttrStatusBadge').textContent='QA mathematical result only';
+    advice.textContent='Observed span '+res.spanDays+' days; excluded gap days (>90): '+res.excludedDays+'. Confirm maintenance duration of at least six months for NICE AF assessment; not a clinical quality classification.';
   }
 };
 
