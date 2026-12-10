@@ -155,6 +155,8 @@ const UI = {
     const g=maintenanceGate(rec.review,{current,target,days:val('daysSupply'),start:val('startDate'),follow:val('followUpDate'),startDay:val('startDay'),strengths,indication,setting:m.setting,confirmed,interaction:val('drugInteraction')});
     const banner=document.getElementById('clinicalAlertBanner'),heading=document.createElement('h4');heading.textContent=rec.actionTitle;banner.append(heading);
     const list=document.createElement('ul');for(const message of [...rec.messages,...g.reasons]){const li=document.createElement('li');li.textContent=message;list.append(li);}banner.append(list);
+    for(const med of rec.review.meds||[]){const p=document.createElement('p');p.textContent=med.status+' | '+med.line+' | '+(med.hits.length?med.hits.map(h=>h.drug+': '+h.effect+' — '+h.temporal+' ('+h.source+')').join('; '):'No match; verify independently');banner.append(p);}
+    if(['initiation','reversal','procedure'].includes(m.workflow)){const link=document.createElement('a');link.href='cds-review.html';link.textContent='Open advanced review checklist (separate synthetic case; no transfer)';banner.append(link);}
     const label=document.createElement('p');label.textContent='QA ONLY — '+g.version+' — no treatment order';banner.append(label);
     if(!g.allowed)return;
     const candidates=exactCandidates(generateRegimens(Number(target),strengths,half,Number(val('startDay'))),Number(target),strengths,half);
