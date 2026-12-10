@@ -220,76 +220,50 @@ function calculateHospitalDispense(dailyDetails, daysSupply) {
 /**
  * Calculates Time in Therapeutic Range (TTR) using the Rosendaal Linear Interpolation Method
  */
-function calculateTTRRosendaal(records, targetMin, targetMax) {
-  if (!records || records.length < 2) {
-    return { ttrPct: 0, inRangeDays: 0, totalDays: 0, directVisitPct: 0 };
-  }
-
-  const sorted = [...records].sort((a, b) => new Date(a.date) - new Date(b.date));
-  let totalDays = 0;
-  let inRangeDays = 0.0;
-  let inRangeVisits = 0;
-
-  sorted.forEach(r => {
-    if (r.inr >= targetMin && r.inr <= targetMax) inRangeVisits++;
-  });
-  const directVisitPct = Math.round((inRangeVisits / sorted.length) * 100);
-
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const d1 = new Date(sorted[i].date);
-    const d2 = new Date(sorted[i + 1].date);
-    const inr1 = Number(sorted[i].inr);
-    const inr2 = Number(sorted[i + 1].inr);
-
-    const diffTime = d2.getTime() - d1.getTime();
-    const intervalDays = Math.round(diffTime / (1000 * 3600 * 24));
-
-    if (intervalDays <= 0 || intervalDays > 90) continue;
-
-    totalDays += intervalDays;
-
-    if (inr1 === inr2) {
-      if (inr1 >= targetMin && inr1 <= targetMax) {
-        inRangeDays += intervalDays;
-      }
-    } else {
-      const slope = (inr2 - inr1) / intervalDays;
-      for (let day = 0; day < intervalDays; day++) {
-        const dayINR = inr1 + slope * (day + 0.5);
-        if (dayINR >= targetMin && dayINR <= targetMax) {
-          inRangeDays += 1.0;
-        }
-      }
-    }
-  }
-
-  const ttrPct = totalDays > 0 ? Math.round((inRangeDays / totalDays) * 1000) / 10 : 0;
-
-  return {
-    ttrPct,
-    inRangeDays: Math.round(inRangeDays),
-    totalDays,
-    directVisitPct
-  };
+function qaDate(s){if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return null;const t=Date.parse(s+"T00:00:00Z");return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===s?t:null;}
+function dispenseFromSchedule(schedule,mode){
+ if(!Array.isArray(schedule)||!schedule.length||!["bulk","split"].includes(mode))return null;
+ const map=new Map();
+ for(const day of schedule){
+ if(!Array.isArray(day.tablets)||!Number.isFinite(day.dose)||day.dose<0)return null;
+ let sum=0;const daily=new Map();
+ for(const t of day.tablets){if(![2,3,5].includes(t.strength)||!Number.isFinite(t.tablets)||t.tablets<=0||!Number.isInteger(t.tablets*2))return null;sum+=t.strength*t.tablets;daily.set(t.strength,(daily.get(t.strength)||0)+t.tablets);}
+ if(Math.abs(sum-day.dose)>1e-8)return null;
+ for(const [strength,qty] of daily){const prev=map.get(strength)||{strength,exactUnits:0,splitWhole:0};prev.exactUnits+=qty;prev.splitWhole+=Math.ceil(qty);map.set(strength,prev);}
+ }
+ return {daysSupply:schedule.length,mode,rows:[...map.values()].sort((a,b)=>a.strength-b.strength).map(t=>{const dispenseTablets=mode==="split"?t.splitWhole:Math.ceil(t.exactUnits);return {strength:t.strength,exactUnits:t.exactUnits,dispenseTablets,spareHalves:Math.round((dispenseTablets-t.exactUnits)*2)};})};
 }
-
+function calculateTTRRosendaal(records,targetMin,targetMax){
+ const lo=Number(targetMin),hi=Number(targetMax);
+ const fail=error=>({ok:false,error,ttrPct:null,inRangeDays:null,totalDays:0,directVisitPct:null,excludedDays:0});
+ if(targetMin===""||targetMax===""||!Number.isFinite(lo)||!Number.isFinite(hi)||lo<=0||hi<=lo)return fail("Confirm a valid INR target range.");
+ if(!Array.isArray(records)||records.length<2)return fail("Enter at least two maintenance INR results.");
+ const seen=new Set(),sorted=[];
+ for(const r of records){const date=qaDate(r.date),inr=Number(r.inr);if(date===null||r.inr===""||!Number.isFinite(inr)||inr<=0)return fail("Invalid date or INR; correct all rows.");if(seen.has(date))return fail("Duplicate date: reconcile results before calculating.");seen.add(date);sorted.push({date,inr});}
+ sorted.sort((a,b)=>a.date-b.date);
+ let totalDays=0,inRangeDays=0,excludedDays=0;
+ for(let i=1;i<sorted.length;i++){const a=sorted[i-1],b=sorted[i],n=(b.date-a.date)/86400000;if(n>90){excludedDays+=n;continue;}totalDays+=n;if(a.inr===b.inr){if(a.inr>=lo&&a.inr<=hi)inRangeDays+=n;continue;}const t1=(lo-a.inr)/(b.inr-a.inr),t2=(hi-a.inr)/(b.inr-a.inr);inRangeDays+=n*Math.max(0,Math.min(1,Math.max(t1,t2))-Math.max(0,Math.min(t1,t2)));}
+ if(!totalDays)return {...fail("No eligible interval after excluding gaps over 90 days."),excludedDays};
+ const round=v=>Math.round(v*100)/100;
+ return {ok:true,ttrPct:round(100*inRangeDays/totalDays),inRangeDays:round(inRangeDays),totalDays,directVisitPct:round(100*sorted.filter(r=>r.inr>=lo&&r.inr<=hi).length/sorted.length),excludedDays,spanDays:(sorted.at(-1).date-sorted[0].date)/86400000};
+}
 
 /**
  * Builds full day-by-day medication schedule with date projection and acute hold handling
  */
 function buildFullMedicationSchedule(dailyDetails, daysSupply, startDateStr, acuteHoldDays = 0) {
   if (!dailyDetails || !dailyDetails.length) return [];
-  const baseDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date();
+  const baseDate = startDateStr ? new Date(startDateStr + 'T00:00:00Z') : new Date();
   const rows = [];
   
   const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
   for (let i = 0; i < daysSupply; i++) {
     const curDate = new Date(baseDate.getTime() + (i * 86400000));
-    const day = curDate.getDate();
-    const month = thaiMonths[curDate.getMonth()];
-    const year = curDate.getFullYear() + 543; // Buddhist Era
-    const weekdayIdx = (curDate.getDay() + 6) % 7; // 0=Mon, 6=Sun
+    const day = curDate.getUTCDate();
+    const month = thaiMonths[curDate.getUTCMonth()];
+    const year = curDate.getUTCFullYear() + 543; // Buddhist Era
+    const weekdayIdx = (curDate.getUTCDay() + 6) % 7; // 0=Mon, 6=Sun
     const weekdayName = DAY_NAMES_TH[weekdayIdx];
 
     const isHold = (i < acuteHoldDays);
@@ -395,7 +369,7 @@ function renderHoldPillVisual() {
  */
 function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteHoldDays = 0) {
   if (!dailyDetails || !dailyDetails.length || daysSupply <= 0) return [];
-  const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date();
+  const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00Z') : new Date();
   const endDate = new Date(startDate.getTime() + ((daysSupply - 1) * 86400000));
 
   // Build treatment map: 'YYYY-MM-DD' -> { dose, tablets, isHold, note }
@@ -429,10 +403,10 @@ function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteH
 
   // Find all distinct year-months
   const months = [];
-  let curY = startDate.getFullYear();
-  let curM = startDate.getMonth(); // 0-11
-  const endY = endDate.getFullYear();
-  const endM = endDate.getMonth();
+  let curY = startDate.getUTCFullYear();
+  let curM = startDate.getUTCMonth(); // 0-11
+  const endY = endDate.getUTCFullYear();
+  const endM = endDate.getUTCMonth();
 
   while ((curY < endY) || (curY === endY && curM <= endM)) {
     months.push({ year: curY, month: curM });
@@ -455,13 +429,13 @@ function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteH
   const resultMonths = [];
 
   months.forEach(({ year, month }) => {
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    const numDays = lastDay.getDate();
+    const firstDay = new Date(Date.UTC(year, month, 1));
+    const lastDay = new Date(Date.UTC(year, month + 1, 0));
+    const numDays = lastDay.getUTCDate();
 
     // In JS: getDay() 0=Sun, 1=Mon, ..., 6=Sat
     // Convert to Monday=0, ..., Saturday=5, Sunday=6
-    const firstWeekdayIdx = (firstDay.getDay() + 6) % 7;
+    const firstWeekdayIdx = (firstDay.getUTCDay() + 6) % 7;
 
     const cells = [];
     // 1. Pre-padding cells
@@ -472,9 +446,9 @@ function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteH
     // 2. Days of this month
     let activeDaysInMonth = 0;
     for (let day = 1; day <= numDays; day++) {
-      const dObj = new Date(year, month, day);
+      const dObj = new Date(Date.UTC(year, month, day));
       const dKey = dObj.toISOString().split('T')[0];
-      const weekdayIdx = (dObj.getDay() + 6) % 7;
+      const weekdayIdx = (dObj.getUTCDay() + 6) % 7;
       const isWeekend = (weekdayIdx === 5 || weekdayIdx === 6); // Sat or Sun
 
       if (treatmentMap[dKey]) {
