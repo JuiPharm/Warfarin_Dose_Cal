@@ -1,7 +1,7 @@
 /**
  * Warfarin Clinic Pro - Pure Clinical Computation Engine
  * Conforms to CHEST Guidelines & Thai Heart Association Warfarin Guidelines
- * Verified by Clinical Pharmacist & Senior Web App Developer
+ * QA candidate; clinical validation pending
  */
 
 const INDICATIONS = {
@@ -19,216 +19,11 @@ const DAY_NAMES_EN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'S
 /**
  * Evaluates INR against guideline rules and returns clinical recommendations
  */
-function evaluateClinicalGuideline(inr, currentTWD, targetMin, targetMax, modifiers = {}, indication = 'af') {
-  const res = {
-    urgency: 'info', // 'danger', 'warning', 'success', 'info'
-    percentAdjustment: 0,
-    suggestedTWD: currentTWD,
-    acuteHoldDays: 0,
-    boosterMg: 0,
-    actionTitle: 'คงขนาดยาเดิม (Maintain Current Dose)',
-    actionDescription: 'ระดับ INR อยู่ในช่วงเป้าหมายที่ต้องการ',
-    messages: [],
-    canAutoGenerate: true,
-    vitaminK: null,
-    bloodProduct: null,
-    monitoring: null
-  };
-
-  if (!inr || inr <= 0 || !currentTWD || currentTWD <= 0) {
-    res.messages.push('กรุณาระบุค่า INR และขนาดยาเดิมเพื่อประเมิน');
-    return res;
-  }
-
-  const isHighBleedingRisk = (modifiers.highBleedingRisk === true || modifiers.highBleedingRisk === 'true');
-
-  // =========================================================================
-  // RULE 1: Major / Life-Threatening Bleeding (ระดับ INR ใดๆ)
-  // =========================================================================
-  if (modifiers.bleedingStatus === 'major') {
-    res.urgency = 'danger';
-    res.canAutoGenerate = false;
-    res.acuteHoldDays = 2;
-    res.actionTitle = '🚨 เลือดออกรุนแรง / วิกฤตคุกคามชีวิต (Major Bleeding) - ฉุกเฉิน';
-    res.actionDescription = 'หยุดยา Warfarin ทันที และส่งตัวพบแพทย์/ห้องฉุกเฉินด่วน เพื่อให้ IV Vitamin K1 ร่วมกับ 4-Factor PCC หรือ FFP';
-    res.messages.push('มีภาวะเลือดออกรุนแรง: ต้องหยุดยา Warfarin ทันที และรับการรักษาฉุกเฉินในโรงพยาบาล');
-    
-    res.vitaminK = {
-      needed: true,
-      dose: '10 mg',
-      route: 'Slow IV Infusion',
-      duration: 'อย่างน้อย 30 นาที',
-      rationale: 'แก้ไขการขาด Clotting Factors อย่างเร่งด่วนเพื่อหยุดภาวะเลือดออกวิกฤต',
-      warning: '⚠️ ต้องผสมสารน้ำหยดช้าๆ อย่างน้อย 30 นาที เพื่อป้องกันปฏิกิริยาแพ้รุนแรง (Anaphylaxis/Hypotension) | ❌ ห้ามฉีด IM หรือ SC เด็ดขาด (ดูดซึมไม่แน่นอนและเสี่ยง Hematoma)'
-    };
-
-    res.bloodProduct = {
-      needed: true,
-      primary: '4-Factor PCC (25–50 IU/kg IV Direct / Infusion)',
-      alternative: 'FFP (15 mL/kg หรือ 2–4 units) หากไม่มี PCC',
-      details: 'First-line Agent: 4-Factor PCC ออกฤทธิ์ทันที (15–30 นาที) มี Factors II, VII, IX, X เข้มข้น ปริมาตรสารน้ำน้อย | Second-line: FFP (ระวังภาวะน้ำเกิน Fluid Overload)'
-    };
-
-    res.monitoring = {
-      recheckTimeline: 'เจาะ INR ซ้ำใน 30 นาที (หลังให้ 4F-PCC) หรือติดตามทุก 12 ชม. (หากให้ FFP)',
-      actionOnRecheck: 'สามารถพิจารณาให้ IV Vitamin K1 10 mg ซ้ำได้ทุก 12 ชม. ตามอาการทางคลินิก'
-    };
-    return res;
-  }
-
-  // =========================================================================
-  // RULE 2: INR >= 9.0 (ไม่มีเลือดออกรุนแรง)
-  // =========================================================================
-  if (inr >= 9.0) {
-    res.urgency = 'danger';
-    res.acuteHoldDays = 2;
-    res.percentAdjustment = -20;
-    res.suggestedTWD = Math.round(currentTWD * 0.80 * 2) / 2;
-    res.actionTitle = '⚠️ INR วิกฤต (INR ≥ 9.0) - เสี่ยงเลือดออกสูงมาก';
-    res.actionDescription = 'งดยา Warfarin ชั่วคราว (1–2 วัน) และให้ Oral Vitamin K1: 2.5 – 5.0 mg รับประทาน 1 ครั้ง';
-    res.messages.push('ค่า INR ≥ 9.0 เสี่ยงต่อการมีเลือดออกรุนแรง ต้องงดยาและให้ Oral Vitamin K1 ทันที');
-    
-    res.vitaminK = {
-      needed: true,
-      dose: '2.5 – 5.0 mg',
-      route: 'Oral (รับประทาน)',
-      duration: 'ทาน 1 ครั้ง',
-      rationale: 'ลดระดับ INR อย่างปลอดภัย หลีกเลี่ยงการใช้ขนาดสูงเกินไปเพื่อป้องกันภาวะดื้อยาวาร์ฟาริน (Warfarin Resistance) เมื่อเริ่มยาใหม่',
-      warning: 'Onset: 8–24 ชม., Peak: 24 ชม. เป็นเส้นทางที่ปลอดภัยที่สุด'
-    };
-
-    res.bloodProduct = {
-      needed: false,
-      primary: 'ไม่ต้องให้ (No Blood Product Indicated)',
-      alternative: '-',
-      details: 'ไม่มีภาวะเลือดออกรุนแรง ไม่จำเป็นต้องให้สารทดแทน Clotting Factors'
-    };
-
-    res.monitoring = {
-      recheckTimeline: 'ตรวจ INR ซ้ำใน 24 ชั่วโมง',
-      actionOnRecheck: 'หาก INR ยังคงสูงต่อเนื่อง พิจารณาให้ Oral Vitamin K1 ซ้ำ 1.0 – 2.0 mg จากนั้นเมื่อ INR เข้าสู่เป้าหมาย ให้เริ่มยาใหม่โดยปรับลด TWD ลง 10%–20%'
-    };
-    return res;
-  }
-
-  // =========================================================================
-  // RULE 3: INR 5.0 – 8.9 (ไม่มีเลือดออกรุนแรง)
-  // =========================================================================
-  if (inr >= 5.0) {
-    res.urgency = 'warning';
-    res.acuteHoldDays = (inr >= 6.0) ? 2 : 1;
-    res.percentAdjustment = -15; // 10-20%
-    res.suggestedTWD = Math.round(currentTWD * 0.85 * 2) / 2;
-
-    if (isHighBleedingRisk) {
-      res.actionTitle = `งดยา ${res.acuteHoldDays} มื้อ + Oral Vitamin K1 (1.0 – 2.5 mg) ในผู้ป่วยเสี่ยงเลือดออกสูง`;
-      res.actionDescription = `งดยา Warfarin ${res.acuteHoldDays} มื้อ ให้ Oral Vitamin K1 1.0–2.5 mg ทาน 1 ครั้ง และนัดตรวจ INR ซ้ำใน 24–48 ชม.`;
-      res.messages.push(`INR ${inr} ร่วมกับมีปัจจัยเสี่ยงเลือดออกสูง (High Bleeding Risk): แนะนำให้ Oral Vitamin K1 ขนาดต่ำเพื่อความปลอดภัย`);
-
-      res.vitaminK = {
-        needed: true,
-        dose: '1.0 – 2.5 mg',
-        route: 'Oral (รับประทาน)',
-        duration: 'ทาน 1 ครั้ง',
-        rationale: 'สำหรับผู้ป่วยที่มีปัจจัยเสี่ยงเลือดออกสูง (อายุ ≥ 65 ปี, ประวัติ GI bleed, eGFR < 30, ใช้ antiplatelet/NSAIDs ร่วม)',
-        warning: 'เป็นเส้นทางที่ปลอดภัยที่สุด หลีกเลี่ยงขนาดยาสูงเพื่อป้องกัน Warfarin Resistance'
-      };
-      res.bloodProduct = {
-        needed: false,
-        primary: 'ไม่ต้องให้',
-        alternative: '-',
-        details: 'ไม่มีภาวะเลือดออกรุนแรง ไม่ต้องให้ Blood Products'
-      };
-      res.monitoring = {
-        recheckTimeline: 'ตรวจ INR ซ้ำใน 24 – 48 ชั่วโมง',
-        actionOnRecheck: 'เมื่อ INR เข้าสู่เป้าหมาย ให้เริ่มยาใหม่โดยปรับลดขนาดยารายสัปดาห์ (TWD) ลง 10% – 20%'
-      };
-    } else {
-      res.actionTitle = `งดยา ${res.acuteHoldDays} มื้อ (ไม่ต้องให้ Vitamin K1 ในผู้ป่วยเสี่ยงต่ำ)`;
-      res.actionDescription = `งดยา Warfarin ${res.acuteHoldDays} มื้อ ไม่จำเป็นต้องให้ Vitamin K1 ติดตาม INR จนเข้าเป้าหมาย แล้วเริ่มยาใหม่โดยลด TWD ลง 10%–20%`;
-      res.messages.push(`INR ${inr} (ผู้ป่วยเสี่ยงต่ำ): การงดยาเพียงอย่างเดียวเพียงพอให้ INR ลดลงเอง ป้องกันภาวะดื้อยาวาร์ฟาริน`);
-
-      res.vitaminK = {
-        needed: false,
-        dose: 'ไม่ต้องให้ (No Vitamin K1)',
-        route: '-',
-        duration: '-',
-        rationale: 'ผู้ป่วยความเสี่ยงเลือดออกต่ำ การงดยา 1–2 มื้อจะทำให้ระดับ INR ค่อยๆ ลดลงอย่างปลอดภัย การให้ Vitamin K1 อาจทำให้ INR ตกฮวบและดื้อยาวาร์ฟารินเมื่อเริ่มใหม่',
-        warning: 'หากมีอาการเลือดออกผิดปกติให้มาพบแพทย์ทันที'
-      };
-      res.bloodProduct = {
-        needed: false,
-        primary: 'ไม่ต้องให้',
-        alternative: '-',
-        details: 'ไม่มีภาวะเลือดออกรุนแรง ไม่ต้องให้ Blood Products'
-      };
-      res.monitoring = {
-        recheckTimeline: 'ตรวจติดตาม INR ซ้ำใน 3 – 5 วัน (หรือจนเข้าเป้าหมาย)',
-        actionOnRecheck: 'เมื่อระดับ INR เข้าสู่เป้าหมายแล้ว ให้เริ่มยาใหม่โดยปรับลดขนาดยารายสัปดาห์ (TWD) ลง 10% – 20%'
-      };
-    }
-    return res;
-  }
-
-  // =========================================================================
-  // RULE 4: Modifiers - Missed Doses Logic
-  // =========================================================================
-  if (modifiers.missedDoses >= 1 && inr < targetMin) {
-    res.urgency = 'warning';
-    res.percentAdjustment = 0; // Strictly NO dose increase!
-    res.suggestedTWD = currentTWD;
-    res.actionTitle = 'คงขนาดยาเดิม (ห้ามเพิ่มยาเนื่องจากลืมทานยา)';
-    res.actionDescription = `ผู้ป่วยลืมทานยา ${modifiers.missedDoses} วันในสัปดาห์ที่ผ่านมา INR ที่ต่ำเกิดจากการขาดยา ไม่ใช่ความดื้อยา`;
-    res.messages.push('เน้นย้ำความสม่ำเสมอในการรับประทานยา และนัดตรวจติดตามซ้ำใน 1-2 สัปดาห์');
-    return res;
-  }
-
-  // =========================================================================
-  // RULE 5: Standard Target Bands
-  // =========================================================================
-  if (inr < targetMin - 0.5) { // e.g. < 1.5
-    res.percentAdjustment = 15; // 10-20%
-    res.suggestedTWD = Math.round(currentTWD * 1.15 * 2) / 2;
-    res.actionTitle = 'ปรับเพิ่มขนาดยารายสัปดาห์ขึ้น 10% – 20% (เฉลี่ย +15%)';
-    res.actionDescription = 'INR ต่ำกว่าเป้าหมายชัดเจน ปรับเพิ่มขนาดยา และหาสาเหตุ (อาหาร, ยาตีกัน)';
-    if (indication === 'mech_mvr' || indication === 'aps') {
-      res.boosterMg = Math.round((currentTWD / 7) * 0.5 * 2) / 2;
-      res.messages.push(`ผู้ป่วย High-risk Valve/APS อาจพิจารณาให้ Extra dose วันแรก ~${res.boosterMg} mg`);
-    }
-  } else if (inr < targetMin) { // e.g. 1.5 - 1.9
-    res.percentAdjustment = 7.5; // 5-10%
-    res.suggestedTWD = Math.round(currentTWD * 1.075 * 2) / 2;
-    res.actionTitle = 'ปรับเพิ่มขนาดยารายสัปดาห์ขึ้น 5% – 10% (เฉลี่ย +7.5%)';
-    res.actionDescription = 'INR ต่ำกว่าเป้าหมายเล็กน้อย ปรับเพิ่มยาเล็กน้อยหรือคงยาเดิมหากเดิมคงที่';
-  } else if (inr <= targetMax) { // In range
-    res.percentAdjustment = 0;
-    res.suggestedTWD = currentTWD;
-    res.urgency = 'success';
-    res.actionTitle = 'คงขนาดยาเดิม (In Therapeutic Range)';
-    res.actionDescription = 'ระดับ INR อยู่ในช่วงเป้าหมายดี รับประทานยาตามสูตรเดิม';
-  } else if (inr <= targetMax + 0.5) { // e.g. 3.1 - 3.5
-    res.percentAdjustment = -7.5; // -5% to -10%
-    res.suggestedTWD = Math.round(currentTWD * 0.925 * 2) / 2;
-    res.actionTitle = 'ปรับลดขนาดยารายสัปดาห์ลง 5% – 10% (เฉลี่ย -7.5%)';
-    res.actionDescription = 'INR สูงกว่าเป้าหมายเล็กน้อย ไม่จำเป็นต้องหยุดยา ให้ลดขนาดยาลงเล็กน้อย';
-  } else { // targetMax + 0.5 < inr < 5.0 (e.g. 3.6 - 4.9)
-    res.percentAdjustment = -12.5; // -10% to -15%
-    res.suggestedTWD = Math.round(currentTWD * 0.875 * 2) / 2;
-    res.acuteHoldDays = 1;
-    res.actionTitle = 'หยุดยา 1 วัน แล้วปรับลดขนาดยารายสัปดาห์ลง 10% – 15%';
-    res.actionDescription = 'หยุดยา Warfarin วันแรก 1 วัน จากนั้นรับประทานตามสูตรใหม่';
-  }
-
-  // Modifiers Notes
-  if (modifiers.drugInteraction === 'cyp_inhibitor') {
-    res.messages.push('⚠️ มีการเริ่มยา CYP Inhibitor: ระดับ Warfarin ในเลือดจะสูงขึ้น ควรพิจารณาเจาะ INR เร็วกว่าปกติใน 3-5 วัน');
-  } else if (modifiers.drugInteraction === 'cyp_inducer') {
-    res.messages.push('⚠️ มีการเริ่มยา CYP Inducer: ระดับ Warfarin ในเลือดจะลดลง อาจต้องปรับเพิ่มยาตามผลเลือด');
-  } else if (modifiers.drugInteraction === 'nsaids') {
-    res.messages.push('🚨 ผู้ป่วยใช้ NSAIDs/Antiplatelet: เพิ่มความเสี่ยงเลือดออกทางเดินอาหารอย่างมีนัยสำคัญ ควรหลีกเลี่ยงหรือให้ Gastroprotection (PPI)');
-  }
-
-  return res;
+function evaluateClinicalGuideline(inr,currentTWD,targetMin,targetMax,modifiers={},indication='') {
+  const review=typeof assessCase==='function'?assessCase({...modifiers,inr,weekly:currentTWD,low:targetMin,high:targetMax,indication}):{route:'incomplete',issues:['CDS module unavailable.'],notes:[]};
+  const messages=[...review.issues,...review.notes];
+  if(review.route==='isolated-deviation-review')messages.push('CHEST 2012 section 3.2: in previously stable patients with a single small deviation, review continued dose and repeat INR within 1–2 weeks; confirm applicability with clinician.');
+  return {review,urgency:review.route==='emergency'?'danger':'warning',actionTitle:'QA review: '+review.route,actionDescription:'Synthetic case only; no automatic treatment order.',messages,canAutoGenerate:false,suggestedTWD:null,percentAdjustment:null,acuteHoldDays:0,boosterMg:0,vitaminK:null,bloodProduct:null,monitoring:null};
 }
 
 /**
@@ -425,76 +220,50 @@ function calculateHospitalDispense(dailyDetails, daysSupply) {
 /**
  * Calculates Time in Therapeutic Range (TTR) using the Rosendaal Linear Interpolation Method
  */
-function calculateTTRRosendaal(records, targetMin, targetMax) {
-  if (!records || records.length < 2) {
-    return { ttrPct: 0, inRangeDays: 0, totalDays: 0, directVisitPct: 0 };
-  }
-
-  const sorted = [...records].sort((a, b) => new Date(a.date) - new Date(b.date));
-  let totalDays = 0;
-  let inRangeDays = 0.0;
-  let inRangeVisits = 0;
-
-  sorted.forEach(r => {
-    if (r.inr >= targetMin && r.inr <= targetMax) inRangeVisits++;
-  });
-  const directVisitPct = Math.round((inRangeVisits / sorted.length) * 100);
-
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const d1 = new Date(sorted[i].date);
-    const d2 = new Date(sorted[i + 1].date);
-    const inr1 = Number(sorted[i].inr);
-    const inr2 = Number(sorted[i + 1].inr);
-
-    const diffTime = d2.getTime() - d1.getTime();
-    const intervalDays = Math.round(diffTime / (1000 * 3600 * 24));
-
-    if (intervalDays <= 0 || intervalDays > 90) continue;
-
-    totalDays += intervalDays;
-
-    if (inr1 === inr2) {
-      if (inr1 >= targetMin && inr1 <= targetMax) {
-        inRangeDays += intervalDays;
-      }
-    } else {
-      const slope = (inr2 - inr1) / intervalDays;
-      for (let day = 0; day < intervalDays; day++) {
-        const dayINR = inr1 + slope * (day + 0.5);
-        if (dayINR >= targetMin && dayINR <= targetMax) {
-          inRangeDays += 1.0;
-        }
-      }
-    }
-  }
-
-  const ttrPct = totalDays > 0 ? Math.round((inRangeDays / totalDays) * 1000) / 10 : 0;
-
-  return {
-    ttrPct,
-    inRangeDays: Math.round(inRangeDays),
-    totalDays,
-    directVisitPct
-  };
+function qaDate(s){if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return null;const t=Date.parse(s+"T00:00:00Z");return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===s?t:null;}
+function dispenseFromSchedule(schedule,mode){
+ if(!Array.isArray(schedule)||!schedule.length||!["bulk","split"].includes(mode))return null;
+ const map=new Map();
+ for(const day of schedule){
+ if(!Array.isArray(day.tablets)||!Number.isFinite(day.dose)||day.dose<0)return null;
+ let sum=0;const daily=new Map();
+ for(const t of day.tablets){if(![2,3,5].includes(t.strength)||!Number.isFinite(t.tablets)||t.tablets<=0||!Number.isInteger(t.tablets*2))return null;sum+=t.strength*t.tablets;daily.set(t.strength,(daily.get(t.strength)||0)+t.tablets);}
+ if(Math.abs(sum-day.dose)>1e-8)return null;
+ for(const [strength,qty] of daily){const prev=map.get(strength)||{strength,exactUnits:0,splitWhole:0};prev.exactUnits+=qty;prev.splitWhole+=Math.ceil(qty);map.set(strength,prev);}
+ }
+ return {daysSupply:schedule.length,mode,rows:[...map.values()].sort((a,b)=>a.strength-b.strength).map(t=>{const dispenseTablets=mode==="split"?t.splitWhole:Math.ceil(t.exactUnits);return {strength:t.strength,exactUnits:t.exactUnits,dispenseTablets,spareHalves:Math.round((dispenseTablets-t.exactUnits)*2)};})};
 }
-
+function calculateTTRRosendaal(records,targetMin,targetMax){
+ const lo=Number(targetMin),hi=Number(targetMax);
+ const fail=error=>({ok:false,error,ttrPct:null,inRangeDays:null,totalDays:0,directVisitPct:null,excludedDays:0});
+ if(targetMin===""||targetMax===""||!Number.isFinite(lo)||!Number.isFinite(hi)||lo<=0||hi<=lo)return fail("Confirm a valid INR target range.");
+ if(!Array.isArray(records)||records.length<2)return fail("Enter at least two maintenance INR results.");
+ const seen=new Set(),sorted=[];
+ for(const r of records){const date=qaDate(r.date),inr=Number(r.inr);if(date===null||r.inr===""||!Number.isFinite(inr)||inr<=0)return fail("Invalid date or INR; correct all rows.");if(seen.has(date))return fail("Duplicate date: reconcile results before calculating.");seen.add(date);sorted.push({date,inr});}
+ sorted.sort((a,b)=>a.date-b.date);
+ let totalDays=0,inRangeDays=0,excludedDays=0;
+ for(let i=1;i<sorted.length;i++){const a=sorted[i-1],b=sorted[i],n=(b.date-a.date)/86400000;if(n>90){excludedDays+=n;continue;}totalDays+=n;if(a.inr===b.inr){if(a.inr>=lo&&a.inr<=hi)inRangeDays+=n;continue;}const t1=(lo-a.inr)/(b.inr-a.inr),t2=(hi-a.inr)/(b.inr-a.inr);inRangeDays+=n*Math.max(0,Math.min(1,Math.max(t1,t2))-Math.max(0,Math.min(t1,t2)));}
+ if(!totalDays)return {...fail("No eligible interval after excluding gaps over 90 days."),excludedDays};
+ const round=v=>Math.round(v*100)/100;
+ return {ok:true,ttrPct:round(100*inRangeDays/totalDays),inRangeDays:round(inRangeDays),totalDays,directVisitPct:round(100*sorted.filter(r=>r.inr>=lo&&r.inr<=hi).length/sorted.length),excludedDays,spanDays:(sorted.at(-1).date-sorted[0].date)/86400000};
+}
 
 /**
  * Builds full day-by-day medication schedule with date projection and acute hold handling
  */
 function buildFullMedicationSchedule(dailyDetails, daysSupply, startDateStr, acuteHoldDays = 0) {
   if (!dailyDetails || !dailyDetails.length) return [];
-  const baseDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date();
+  const baseDate = startDateStr ? new Date(startDateStr + 'T00:00:00Z') : new Date();
   const rows = [];
   
   const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
   for (let i = 0; i < daysSupply; i++) {
     const curDate = new Date(baseDate.getTime() + (i * 86400000));
-    const day = curDate.getDate();
-    const month = thaiMonths[curDate.getMonth()];
-    const year = curDate.getFullYear() + 543; // Buddhist Era
-    const weekdayIdx = (curDate.getDay() + 6) % 7; // 0=Mon, 6=Sun
+    const day = curDate.getUTCDate();
+    const month = thaiMonths[curDate.getUTCMonth()];
+    const year = curDate.getUTCFullYear() + 543; // Buddhist Era
+    const weekdayIdx = (curDate.getUTCDay() + 6) % 7; // 0=Mon, 6=Sun
     const weekdayName = DAY_NAMES_TH[weekdayIdx];
 
     const isHold = (i < acuteHoldDays);
@@ -600,7 +369,7 @@ function renderHoldPillVisual() {
  */
 function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteHoldDays = 0) {
   if (!dailyDetails || !dailyDetails.length || daysSupply <= 0) return [];
-  const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00') : new Date();
+  const startDate = startDateStr ? new Date(startDateStr + 'T00:00:00Z') : new Date();
   const endDate = new Date(startDate.getTime() + ((daysSupply - 1) * 86400000));
 
   // Build treatment map: 'YYYY-MM-DD' -> { dose, tablets, isHold, note }
@@ -634,10 +403,10 @@ function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteH
 
   // Find all distinct year-months
   const months = [];
-  let curY = startDate.getFullYear();
-  let curM = startDate.getMonth(); // 0-11
-  const endY = endDate.getFullYear();
-  const endM = endDate.getMonth();
+  let curY = startDate.getUTCFullYear();
+  let curM = startDate.getUTCMonth(); // 0-11
+  const endY = endDate.getUTCFullYear();
+  const endM = endDate.getUTCMonth();
 
   while ((curY < endY) || (curY === endY && curM <= endM)) {
     months.push({ year: curY, month: curM });
@@ -660,13 +429,13 @@ function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteH
   const resultMonths = [];
 
   months.forEach(({ year, month }) => {
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    const numDays = lastDay.getDate();
+    const firstDay = new Date(Date.UTC(year, month, 1));
+    const lastDay = new Date(Date.UTC(year, month + 1, 0));
+    const numDays = lastDay.getUTCDate();
 
     // In JS: getDay() 0=Sun, 1=Mon, ..., 6=Sat
     // Convert to Monday=0, ..., Saturday=5, Sunday=6
-    const firstWeekdayIdx = (firstDay.getDay() + 6) % 7;
+    const firstWeekdayIdx = (firstDay.getUTCDay() + 6) % 7;
 
     const cells = [];
     // 1. Pre-padding cells
@@ -677,9 +446,9 @@ function generateMonthlyCalendars(startDateStr, daysSupply, dailyDetails, acuteH
     // 2. Days of this month
     let activeDaysInMonth = 0;
     for (let day = 1; day <= numDays; day++) {
-      const dObj = new Date(year, month, day);
+      const dObj = new Date(Date.UTC(year, month, day));
       const dKey = dObj.toISOString().split('T')[0];
-      const weekdayIdx = (dObj.getDay() + 6) % 7;
+      const weekdayIdx = (dObj.getUTCDay() + 6) % 7;
       const isWeekend = (weekdayIdx === 5 || weekdayIdx === 6); // Sat or Sun
 
       if (treatmentMap[dKey]) {

@@ -1,0 +1,6 @@
+# Phase 2 QA maintenance candidate 0.2
+The modular main app now uses review-only Clinical Engine adapter and a fail-closed QA gate; no automatic maintenance adjustment, hold, booster, reversal, or bridging orders. Same-dose synthetic arithmetic only for confirmed OPD AF/VTE in-range or isolated-deviation routes, an intentionally narrow test scope rather than a clinical contraindication. All edits invalidate output/confirmation. Exact weekly and daily tablet totals, dates, start weekday and 1–2 strengths required. Patient print, clinical EMR copy and legacy reversal tab disabled. No production deployment.
+
+References: CHEST 2012 section 3.2 https://pmc.ncbi.nlm.nih.gov/articles/PMC3278055/ ; Thrombosis Canada https://thrombosiscanada.ca/hcp/practice/clinical_guides?guideID=45&language=en-ca . Clinical interpretation and local PTC approval pending.
+
+Run node tests/maintenance-gate.test.js and node tests/cds-review.test.js. 27 gate assertions executed before commit. Syntax compilation compiled. Browser/CI, full regression, clinical validation, TTR target/duplicate-date handling, and offline standalone synchronization outstanding. Legacy standalone.html/test_syntax.js are NOT updated. Do not distribute or merge as production. No patient data.
