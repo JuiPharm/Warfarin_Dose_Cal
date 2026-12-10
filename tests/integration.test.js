@@ -1,0 +1,9 @@
+const fs=require('node:fs'),path=require('node:path');const root=path.resolve(__dirname,'..');const s=['js/cds-review.js','js/maintenance-gate.js','js/clinical-engine.js'].map(p=>fs.readFileSync(path.join(root,p),'utf8')).join('\n');const suite=new Function(s+'\nreturn {evaluateClinicalGuideline,maintenanceGate,exactCandidates,generateRegimens};')();
+function integrationTests(suite){
+ const base={setting:"OPD",workflow:"maintenance",previous:"2.4",interval:"14",stability:"stable",targetConfirmed:true,bleeding:"none",risk:"low",adherence:"yes",transient:"no",medReview:"none",meds:""};
+ const plan={current:21,target:21,days:28,indication:"af",setting:"OPD",confirmed:true,start:"2026-12-14",follow:"2027-01-11",startDay:0,strengths:[3],interaction:"none"};
+ const cases=[["stable",2.5,base,plan,true],["isolated",3.4,base,plan,true],["high",4.5,base,plan,false],["major without INR","",{...base,bleeding:"major"},plan,false],["missing target",2.5,{...base,targetConfirmed:false},plan,false],["changed dose",2.5,base,{...plan,target:22},false],["new drug",2.5,{...base,medReview:"reviewed",meds:"start: amiodarone"},plan,false],["persistent low",1.7,{...base,previous:"1.8"},plan,false],["chronic aspirin",2.5,{...base,medReview:"reviewed",meds:"chronic: aspirin"},plan,false],["unmatched medication",2.5,{...base,medReview:"reviewed",meds:"chronic: unknownbrand"},plan,false]];
+ for(const [name,inr,m,p,expected] of cases){const rec=suite.evaluateClinicalGuideline(inr,p.current,2,3,m,p.indication),g=suite.maintenanceGate(rec.review,p);if(g.allowed!==expected||rec.suggestedTWD!==null||rec.canAutoGenerate!==false||rec.vitaminK!==null||rec.acuteHoldDays!==0||rec.boosterMg!==0)throw Error(name);if(g.allowed&&!suite.exactCandidates(suite.generateRegimens(p.target,p.strengths,true,p.startDay),p.target,p.strengths,true).length)throw Error(name+" no regimen");}
+ return cases.length;
+}
+console.log(integrationTests(suite)+' integrated engine scenarios passed');
